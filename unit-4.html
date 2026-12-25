@@ -70,9 +70,6 @@ label{display:block;font-weight:700;margin-bottom:.35rem}
 .kind{color:var(--maroon);font-size:.875rem;font-weight:700;letter-spacing:.03em}
 .small,.tile small,.terms small{font-size:.9375rem;font-weight:400}
 .tools{gap:.4rem 1.3rem;margin-top:1rem}
-.rounds .btn{padding:.35rem .7rem}
-.col{display:grid;gap:.5rem;width:100%}
-.col .btn{text-align:left}
 .chain{display:flex;flex-wrap:wrap;align-items:center;row-gap:.4rem;margin-top:.7rem}
 .bead{display:inline-grid;place-items:center;width:26px;height:26px;border:2px solid #7d98b8;border-radius:50%;background:#fff;font-size:.875rem;line-height:1}
 .bead.on{border-color:var(--navy);background:var(--navy);color:#fff}
@@ -362,13 +359,10 @@ var STATUS_KEY = 'safscied-unit4-progress', memStatus = {}, RANK = { 'Practiced'
 function getStatus() { try { var v = JSON.parse(localStorage.getItem(STATUS_KEY) || '{}'); if (v && typeof v === 'object') memStatus = v; } catch (e) {} return memStatus; }
 function keep(v) { memStatus = v; try { localStorage.setItem(STATUS_KEY, JSON.stringify(v)); } catch (e) {} }
 function setStatus(id, s) { var v = getStatus(); if (v[id] === FULL[id] || (s !== FULL[id] && (RANK[s] || 0) < (RANK[v[id]] || 0))) return; v[id] = s; keep(v); }
-function doneList(id) { var a = getStatus()[id + 'Rounds']; return Array.isArray(a) ? a : []; }
-function addDone(id, r) { var v = getStatus(), a = doneList(id).slice(); if (a.indexOf(r) < 0) a.push(r); v[id + 'Rounds'] = a; keep(v); }
 function showStatus() {
   var v = getStatus(), all = document.querySelectorAll('[data-status]'), n = 0;
   [].forEach.call(all, function (e) {
     var id = e.dataset.status, s = RANK[v[id]] ? v[id] : 'Not started', d = s === FULL[id]; if (d) n++;
-    if (id === 'voc' && !d && doneList('voc').length) s = doneList('voc').length + ' of 5 rounds all correct';
     e.textContent = s; e.className = 'status' + (d ? ' done' : s === 'Needs practice' ? ' more' : '');
   });
   el('count').textContent = n + ' of ' + all.length; el('ring').setAttribute('stroke-dasharray', 100.6 * n / all.length + ' 101');
@@ -399,20 +393,19 @@ function beads(res, n) {
 }
 var LEGEND = '<p class="legend"><span><b class="bead on">✓</b> Correct</span><span><b class="bead miss">✗</b> Missed</span><span><b class="bead"></b> Coming up</span></p>';
 /* One round of questions. c.items: {q, sub, opts:[[value,label]], ans, why(chosen), pic}
-   c.tally: show the bead chain. c.retry: let students try again. c.prize: called after a correct answer. c.end(result list) */
+   c.tally: show the bead chain. c.fixing: this is a second try at missed questions. c.prize: called after a correct answer. c.end(result list) */
 function round(c) {
   var i = 0, res = [];
   function ask() {
     if (i >= c.items.length) { redraw = null; return c.end(res, false); }
-    var it = c.items[i], opts = it.keep ? it.opts : shuffle(it.opts), used = false;
-    view(c.eyebrow, c.title, '<div class="panel"><div class="row between"><span class="meta">Question ' + (i + 1) + ' of ' + c.items.length + (c.tally ? ' &middot; <span id="ok">' + res.filter(Boolean).length + '</span> correct' : '') + '</span>' + (c.points ? '<span class="meta">Points: <span id="pts">' + c.points() + '</span></span>' : '') + '<button class="link" id="early">End round early</button></div>' + (c.tally ? '<div id="beads">' + beads(res, c.items.length) + '</div>' + LEGEND : '') + '</div>' +
+    var it = c.items[i], opts = it.keep ? it.opts : shuffle(it.opts);
+    view(c.eyebrow, c.title, '<div class="panel"><div class="row between"><span class="meta">Question ' + (i + 1) + ' of ' + c.items.length + (c.tally ? ' &middot; <span id="ok">' + res.filter(Boolean).length + '</span> correct' : '') + '</span>' + (c.points ? '<span class="meta">Points: <span id="pts">' + c.points() + '</span></span>' : '') + '<button class="link" id="early">' + (c.fixing ? 'Back to round results' : 'End round early') + '</button></div>' + (c.tally ? '<div id="beads">' + beads(res, c.items.length) + '</div>' + LEGEND : '') + '</div>' +
       '<div class="panel' + (it.pic ? ' split' : '') + '">' + (it.pic ? '<canvas class="pic" id="pic" role="img" aria-label="Picture for this question"></canvas>' : '') + '<div>' + (it.sub ? '<p>' + it.sub + '</p>' : '') + '<p class="q">' + it.q + '</p><div class="opts">' + opts.map(function (o, k) { return '<button class="opt" data-k="' + k + '">' + o[1] + '</button>'; }).join('') + '</div></div></div><div id="fb" class="fb" aria-live="polite"></div>' + (c.foot || ''));
     redraw = it.pic ? function () { picture(el('pic'), it.pic); } : null; if (redraw) redraw();
     el('early').onclick = function () { redraw = null; c.end(res, true); };
     if (c.wire) c.wire();
     on('[data-k]', function (b) {
       var v = opts[+b.dataset.k][0], ok = v === it.ans;
-      if (!ok && c.retry) { used = true; b.classList.add('wrong'); b.disabled = true; el('fb').innerHTML = '<p><b>Not quite.</b> ' + it.why(v) + ' Try again.</p>'; return; }
       [].forEach.call(stage.querySelectorAll('[data-k]'), function (x) { x.disabled = true; if (opts[+x.dataset.k][0] === it.ans) { x.classList.add('right'); x.insertAdjacentHTML('afterbegin', '✓ '); } });
       if (!ok) { b.classList.add('wrong'); b.insertAdjacentHTML('afterbegin', '✗ '); }
       res.push(ok); i++;
@@ -425,11 +418,35 @@ function round(c) {
   ask();
 }
 function outcome(c, res, name) {                    // two lists for the end of a round
-  var li = function (want) { var a = c.filter(function (_, k) { return want ? res[k] === true : res[k] !== true; }); return a.length ? '<ul>' + a.map(function (x) { return '<li>' + name(x) + '</li>'; }).join('') + '</ul>' : '<p>' + (want ? 'None yet.' : 'Nothing on this list.') + '</p>'; };
+  var li = function (want) { var a = c.filter(function (_, k) { return want ? res[k] === true : res[k] === false; }); return a.length ? '<ul>' + a.map(function (x) { return '<li>' + name(x) + '</li>'; }).join('') + '</ul>' : '<p>' + (want ? 'None yet.' : 'Nothing on this list.') + '</p>'; };
   return '<div class="lists"><div><h2>Answered correctly</h2>' + li(true) + '</div><div><h2>Review these</h2>' + li(false) + '</div></div>';
 }
-function roundButtons(n, isDone, word) { var h = ''; for (var i = 1; i <= n; i++) h += '<button class="btn" data-r="' + i + '" aria-label="Round ' + i + (isDone(i) ? ', ' + word : '') + '">Round ' + i + (isDone(i) ? ' ✓' : '') + '</button>'; return '<div class="row rounds">' + h + '</div>'; }
-function firstOpen(n, isDone) { for (var i = 1; i <= n; i++) if (!isDone(i)) return i; return 1; }
+/* Plays one round, then lets students fix only what they missed.
+   c.make(k): builds question k. c.n: number of questions. c.done(res, early): draws the end screen.
+   res[k] is true once question k is answered correctly, on the first try or when fixed. */
+function play(c) {
+  var res = [], all = []; for (var k = 0; k < c.n; k++) all.push(k);
+  function run(list, fixing) {
+    var o = {}; for (var x in c) o[x] = c[x];
+    o.fixing = fixing; if (fixing) o.title = c.title + ': Fix Missed Questions';
+    o.items = list.map(c.make);
+    o.end = function (r, early) { r.forEach(function (ok, j) { res[list[j]] = ok; }); c.done(res, early && !fixing, function () { run(all.filter(function (k) { return res[k] === false; }), true); }); };
+    round(o);
+  }
+  run(all, false);
+}
+/* The same choices at the end of every round. o: {r, n, res, early, word, next, again, fix, leave} */
+function endButtons(o) {
+  var miss = o.early ? 0 : (o.res || []).filter(function (x) { return x === false; }).length, last = o.r === o.n;
+  return '<div class="row fb">' + (miss ? '<button class="main-btn" id="fix">Fix missed question' + (miss > 1 ? 's (' + miss + ')' : '') + '</button>' : '') +
+    '<button class="' + (miss ? 'btn' : 'main-btn') + '" id="go2">' + (o.early ? 'Start over' : last ? 'Play again' : 'Go on to ' + o.word + ' ' + (o.r + 1)) + '</button><button class="btn" id="fin">Finish</button>' + (o.extra || '') + '</div>';
+}
+function wireEnd(o) {
+  if (el('fix')) el('fix').onclick = o.fix;
+  el('go2').onclick = function () { if (o.leave) o.leave(); (o.early || o.r === o.n ? o.again : o.next)(); };
+  el('fin').onclick = function () { if (o.leave) o.leave(); go('hub'); };
+}
+var EARLY = '<p>You stopped before the end of the round. Starting over gives you a new set of questions from the beginning.</p>';
 
 /* ---------- A. Directional terms ---------- */
 var DIR = {
@@ -554,13 +571,12 @@ function picture(cv, o) {
   }
 }
 function dirMenu() {
-  redraw = null; var d = function (r) { return doneList('dir').indexOf(r) > -1; };
+  redraw = null;
   view('Build Your Vocabulary', 'Directional Terms', '<p class="lead">Textbooks use 10 basic words to describe where body parts are. See what they mean, then practice and collect stickers.</p><div class="modes">' +
     '<div class="panel"><p class="kind">EXPLORE</p><h2>Explore the terms</h2><p>Click a pair of terms to see what each one means and how two body parts compare.</p><button class="main-btn" id="dx">Start exploring</button></div>' +
-    '<div class="panel"><p class="kind">PRACTICE &middot; EARN STICKERS</p><h2>Practice</h2><p>Six rounds of 6 questions. Finish after any round or keep going. A correct answer opens a mystery box, and you never lose points. Each round has 2 stickers to find.</p>' + roundButtons(6, d, 'finished') + '<button class="main-btn" id="dp">Start Round ' + firstOpen(6, d) + '</button></div>' +
+    '<div class="panel"><p class="kind">PRACTICE &middot; EARN STICKERS</p><h2>Practice</h2><p>Six rounds of 6 questions, different every time. A correct answer opens a mystery box, and you never lose points. You can find up to 2 stickers in each round.</p><p>Finish after any round or keep going. If you leave, you start over at Round 1. Your stickers are saved.</p><button class="main-btn" id="dp">Start</button></div>' +
     '<div class="panel"><p class="kind">YOUR COLLECTION</p><h2>Sticker book</h2><p>You have ' + stickers().length + ' of ' + STICKERS.length + ' stickers. They are saved in this browser on this device.</p><button class="btn" id="db">Open sticker book</button></div></div>');
-  el('dx').onclick = dirExplore; el('dp').onclick = function () { dirRound(firstOpen(6, d), 0); }; el('db').onclick = openBook;
-  on('[data-r]', function (b) { dirRound(+b.dataset.r, 0); });
+  el('dx').onclick = dirExplore; el('dp').onclick = dirPlay; el('db').onclick = function () { openBook(); };
 }
 function dirExplore() {
   var cur = 0, seen = {};
@@ -574,36 +590,36 @@ function dirExplore() {
     picture(el('pic'), p);
   }
   on('[data-p]', function (b) { pick(+b.dataset.p); }); pick(0); redraw = function () { picture(el('pic'), PAIRS[cur]); };
-  el('tp').onclick = function () { dirRound(firstOpen(6, function (r) { return doneList('dir').indexOf(r) > -1; }), 0); }; el('sm').onclick = dirMenu;
+  el('tp').onclick = dirPlay; el('sm').onclick = dirMenu;
 }
-function dirRound(r, pts) {
-  var qs = shuffle(DQ.filter(function (_, i) { return i % 6 === r - 1; })), won = [];
-  round({
-    eyebrow: 'Directional Terms &middot; Practice', title: 'Round ' + r + ' of 6', tally: 1, points: function () { return pts; },
-    items: qs.map(function (q) { return { q: q[0], ans: q[1], opts: [q[1]].concat(q[2].split(' ')).map(function (o) { return [o, o]; }), why: dirWhy(q), pic: q[3] }; }),
+function dirPlay() { dirRound({ deal: shuffle(DQ), pts: 0 }, 1); }   // a new shuffle of all 36 questions every time
+function dirRound(g, r) {
+  var qs = g.deal.slice(r * 6 - 6, r * 6), won = [];
+  function left() { return STICKERS.filter(function (s) { return stickers().indexOf(s.id) < 0; }); }
+  play({
+    eyebrow: 'Directional Terms &middot; Practice', title: 'Round ' + r + ' of 6', tally: 1, points: function () { return g.pts; },
+    n: 6, make: function (k) { var q = qs[k]; return { q: q[0], ans: q[1], opts: [q[1]].concat(q[2].split(' ')).map(function (o) { return [o, o]; }), why: dirWhy(q), pic: q[3] }; },
     prize: function (label, next) {
-      var left = STICKERS.slice(r * 2 - 2, r * 2).filter(function (s) { return stickers().indexOf(s.id) < 0; });
-      var pool = shuffle([{ p: rnd([100, 150, 200, 250]) }, left.length ? { s: rnd(left) } : { p: 300 }, pts ? rnd([{ x: 2 }, { pc: 25 }, { pc: 50 }]) : { p: rnd([100, 200]) }]);
+      var pts = g.pts, find = won.length < 2 ? left() : [];   // up to 2 stickers a round, any that are not in the book yet
+      var pool = shuffle([{ p: rnd([100, 150, 200, 250]) }, find.length ? { s: rnd(find) } : { p: 300 }, pts ? rnd([{ x: 2 }, { pc: 25 }, { pc: 50 }]) : { p: rnd([100, 200]) }]);
       el('prize').innerHTML = '<p class="q">Choose a mystery box</p><div class="boxes">' + pool.map(function (_, k) { return '<button class="box" data-b="' + k + '">' + BOX + 'Box ' + (k + 1) + '</button>'; }).join('') + '</div><p id="won" class="q"></p>';
       stage.querySelector('.box').focus({ preventScroll: true }); el('prize').scrollIntoView({ block: 'nearest' });
       on('[data-b]', function (b) {
         var x = pool[+b.dataset.b], add = x.p || (x.x ? pts : x.pc ? Math.round(pts * x.pc / 100) : 0), msg = x.s ? 'New sticker: ' + x.s.n : x.x ? 'Double points! +' + add : x.pc ? x.pc + '% bonus: +' + add + ' points' : '+' + add + ' points';
         [].forEach.call(stage.querySelectorAll('[data-b]'), function (y) { y.disabled = true; });
         if (x.s) { won.push(x.s); saveSticker(x.s.id); }
-        pts += add; el('pts').textContent = pts; b.classList.add('won'); b.innerHTML = x.s ? '<span class="sticker">' + badge(x.s) + '</span>' : '<span class="q">' + (x.p ? '+' + x.p : x.x ? '×2' : '+' + x.pc + '%') + '</span>';
+        g.pts += add; el('pts').textContent = g.pts; b.classList.add('won'); b.innerHTML = x.s ? '<span class="sticker">' + badge(x.s) + '</span>' : '<span class="q">' + (x.p ? '+' + x.p : x.x ? '×2' : '+' + x.pc + '%') + '</span>';
         el('won').innerHTML = msg + ' <button class="main-btn" id="nx">' + label + '</button>'; el('nx').onclick = next; el('nx').focus({ preventScroll: true }); el('won').scrollIntoView({ block: 'nearest' });
       });
     },
-    end: function (res, early) {
-      var c = res.filter(Boolean).length; if (!early) { setStatus('dir', 'Practiced'); addDone('dir', r); }
-      var left = STICKERS.slice(r * 2 - 2, r * 2).filter(function (s) { return stickers().indexOf(s.id) < 0; }).length;
-      view('Directional Terms &middot; Practice', early ? 'Round ' + r + ' ended early' : 'Round ' + r + ' finished', '<div class="panel">' + beads(res, 6) + '<p class="q">' + c + ' of 6 correct &middot; ' + pts + ' points' + (won.length ? ' &middot; ' + won.length + ' new sticker' + (won.length > 1 ? 's' : '') : '') + '</p>' + (left ? '<p>This round still has ' + left + ' sticker' + (left > 1 ? 's' : '') + ' to find. Play it again to look for ' + (left > 1 ? 'them' : 'it') + '.</p>' : '<p>You have both stickers from this round.</p>') +
-        '<div class="row fb">' + (r < 6 ? '<button class="main-btn" id="go2">Go on to Round ' + (r + 1) + '</button>' : '') + '<button class="btn" id="fin">Finish</button><button class="btn" id="rep">Play Round ' + r + ' again</button><button class="btn" id="bk">Open sticker book</button></div></div><div class="panel">' + outcome(qs, res, function (q) { return q[0].replace('____', '<b>' + q[1] + '</b>'); }) + '</div>');
-      if (r < 6) el('go2').onclick = function () { dirRound(r + 1, pts); }; el('fin').onclick = function () { go('hub'); }; el('rep').onclick = function () { dirRound(r, pts); }; el('bk').onclick = openBook;
+    done: function draw(res, early, fix) {
+      var c = res.filter(Boolean).length, have = stickers().length; if (!early) setStatus('dir', 'Practiced');
+      var o = { r: r, n: 6, res: res, early: early, word: 'Round', fix: fix, next: function () { dirRound(g, r + 1); }, again: dirPlay, extra: '<button class="btn" id="bk">Open sticker book</button>' };
+      view('Directional Terms &middot; Practice', early ? 'Round ' + r + ' ended early' : 'Round ' + r + ' finished', '<div class="panel">' + beads(res, 6) + '<p class="q">' + c + ' of 6 correct &middot; ' + g.pts + ' points' + (won.length ? ' &middot; ' + won.length + ' new sticker' + (won.length > 1 ? 's' : '') : '') + '</p>' + (early ? EARLY : '') + '<p>You have ' + have + ' of ' + STICKERS.length + ' stickers.</p>' + endButtons(o) + '</div><div class="panel">' + outcome(qs, res, function (q) { return q[0].replace('____', '<b>' + q[1] + '</b>'); }) + '</div>');
+      wireEnd(o); el('bk').onclick = function () { openBook(function () { draw(res, early, fix); }); };
     }
   });
 }
-
 /* ---------- Stickers ---------- */
 var BOX = '<svg viewBox="0 0 64 54" aria-hidden="true"><path d="M4 18h56v32H4z" fill="#1d4f91"/><path d="M1 8h62v13H1z" fill="#10294d"/><path d="M27 8h10v42H27z" fill="#8fb9e4"/></svg>';
 var STICKERS = [
@@ -624,13 +640,13 @@ function badge(s) { return '<svg xmlns="http://www.w3.org/2000/svg" width="240" 
 var memBook = [], KEY = 'safscied-unit4-stickers';
 function stickers() { try { var v = JSON.parse(localStorage.getItem(KEY) || '[]'); if (Array.isArray(v)) memBook = v; } catch (e) {} return memBook; }
 function saveSticker(id) { var v = stickers().slice(); if (v.indexOf(id) < 0) v.push(id); memBook = v; try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {} }
-function openBook() {
+function openBook(back) {
   redraw = null; var have = stickers();
   view('Directional Terms', 'My Sticker Book', '<p class="lead">' + have.length + ' of ' + STICKERS.length + ' collected. Stickers are saved in this browser on this device, so download your book if you want to keep it.</p><div class="panel"><div class="book">' +
-    STICKERS.map(function (s) { return have.indexOf(s.id) > -1 ? '<div class="sticker">' + badge(s) + s.n + '</div>' : '<div><div class="empty">Not yet</div>&nbsp;</div>'; }).join('') + '</div></div><div class="row fb"><button class="main-btn" id="dl"' + (have.length ? '' : ' disabled') + '>Download my sticker book</button><button class="btn" id="rs"' + (have.length ? '' : ' disabled') + '>Start a new book</button><button class="btn" id="sm">Back to Directional Terms</button><span id="dlm" role="status"></span></div>');
-  el('sm').onclick = dirMenu;
+    STICKERS.map(function (s) { return have.indexOf(s.id) > -1 ? '<div class="sticker">' + badge(s) + s.n + '</div>' : '<div><div class="empty">Not yet</div>&nbsp;</div>'; }).join('') + '</div></div><div class="row fb"><button class="main-btn" id="dl"' + (have.length ? '' : ' disabled') + '>Download my sticker book</button><button class="btn" id="rs"' + (have.length ? '' : ' disabled') + '>Start a new book</button><button class="btn" id="sm">' + (typeof back === 'function' ? 'Back to round results' : 'Back to Directional Terms') + '</button><span id="dlm" role="status"></span></div>');
+  el('sm').onclick = typeof back === 'function' ? back : dirMenu;
   el('dl').onclick = function () { download(have); };
-  el('rs').onclick = function () { var b = el('rs'); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Erase all stickers? Click again'; return; } memBook = []; try { localStorage.removeItem(KEY); } catch (e) {} openBook(); };
+  el('rs').onclick = function () { var b = el('rs'); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Erase all stickers? Click again'; return; } memBook = []; try { localStorage.removeItem(KEY); } catch (e) {} openBook(back); };
 }
 function download(have) {
   var c = document.createElement('canvas'), g = c.getContext('2d'), mine = STICKERS.filter(function (s) { return have.indexOf(s.id) > -1; }), rows = Math.ceil(mine.length / 4), n = 0;
@@ -691,25 +707,26 @@ var EX = {
 };
 var CLOSE = [['capillaries', 'capillary beds'], ['coronary vessels', 'arteries'], ['coronary vessels', 'veins'], ['coronary vessels', 'capillaries'], ['coronary vessels', 'capillary beds'], ['hemolymph', 'interstitial fluid']];   // too close to offer together
 function clash(a, b) { return CLOSE.some(function (p) { return (p[0] === a && p[1] === b) || (p[1] === a && p[0] === b); }); }
-function vocSet(r) { return VOC.filter(function (_, i) { return i % 5 === r - 1; }); }
+function vocDeal() {                                 // a new shuffle into 5 sets of 5, with no close terms in the same set
+  for (;;) { var d = shuffle(VOC); if (d.every(function (a, i) { return d.every(function (b, j) { return Math.floor(i / 5) !== Math.floor(j / 5) || !clash(a[0], b[0]); }); })) return d; }
+}
+function vocSet(g, r) { return g.deal.slice(r * 5 - 5, r * 5); }
 function vocOf(t) { return VOC.filter(function (v) { return v[0] === t; })[0]; }
 function choices(v) {                                // three wrong terms, same section, none too close to the answer or to each other
   var out = []; shuffle(VOC.filter(function (x) { return x[3] === v[3]; })).forEach(function (x) { if (out.length < 3 && x !== v && !clash(x[0], v[0]) && !out.some(function (y) { return clash(x[0], y[0]); })) out.push(x); });
   return [v].concat(out);
 }
-function mastered(r) { return doneList('voc').indexOf(r) > -1; }
-var MASTER_NOTE = '<p class="small"><b>What “Activity mastered” means:</b> you answered every question in this activity correctly. It does not mean you have mastered the vocabulary for an assessment. Keep studying your notes, readings, slides, and study guide.</p>';
+var MASTER_NOTE = '<p class="small"><b>What “Activity mastered” means:</b> you got every question in this activity right, including any you went back and fixed. It does not mean you have mastered the vocabulary for an assessment. Keep studying your notes, readings, slides, and study guide.</p>';
 function vocMenu() {
-  redraw = null; var n = doneList('voc').length;
+  redraw = null;
   view('Build Your Vocabulary', 'Vocabulary', '<p class="lead">All 25 terms from the circulatory system unit.</p><div class="modes">' +
     '<div class="panel"><p class="kind">PRACTICE &middot; NO SCORE</p><h2>Practice</h2><p>Study at your own pace. Each choice below works in short sets, so you can stop after any one.</p><div class="row"><button class="main-btn" id="vf">Flashcards</button><button class="btn" id="vm">Matching</button><button class="btn" id="ve">Examples</button></div></div>' +
-    '<div class="panel"><p class="kind">MASTERY &middot; SHOWS YOUR PROGRESS</p><h2>Mastery</h2><p>Five rounds of 5 questions, one bead each. Finish after any round or keep going. Get every question in a round right to earn its ✓. Earn all 5 to master the activity.</p>' + roundButtons(5, mastered, 'all correct') + '<button class="main-btn" id="vq">Start Round ' + firstOpen(5, mastered) + '</button></div></div><div class="panel">' + MASTER_NOTE + '</div>');
-  el('vf').onclick = flash; el('vm').onclick = function () { matching(1); }; el('ve').onclick = function () { examples(1); }; el('vq').onclick = function () { vocQuiz(firstOpen(5, mastered)); };
-  on('[data-r]', function (b) { vocQuiz(+b.dataset.r); });
+    '<div class="panel"><p class="kind">MASTERY &middot; SHOWS YOUR PROGRESS</p><h2>Mastery</h2><p>Five rounds of 5 questions, different every time. If you miss one, you can fix it before you go on. Get all 5 rounds right to master the activity.</p><p>Finish after any round or keep going. If you leave, you start over at Round 1.</p><button class="main-btn" id="vq">Start</button></div></div><div class="panel">' + MASTER_NOTE + '</div>');
+  el('vf').onclick = flash; el('vm').onclick = matchPlay; el('ve').onclick = exPlay; el('vq').onclick = vocPlay;
 }
 var SWITCH = '<div class="row tools"><button class="link" id="over">Start over</button><button class="link" id="sm">Switch mode</button></div>';
 function flash() {
-  setStatus('voc', 'Practiced'); var d = VOC.slice(), i = 0, up = false, defs = false;
+  setStatus('voc', 'Practiced'); var d = shuffle(VOC), i = 0, up = false, defs = false;
   view('Vocabulary &middot; Practice', 'Flashcards', '<div class="row fb"><span class="meta" id="n"></span><button class="link" id="sd"></button><button class="link" id="sh">Shuffle</button><button class="link" id="sm">Switch mode</button></div><p class="fb"><button class="card" id="card" aria-live="polite"></button></p><div class="row fb"><button class="btn" id="pv">&larr; Previous</button><button class="main-btn" id="nx">Next &rarr;</button></div>');
   var draw = function () {
     var v = d[i], T = '<span class="t">' + cap1(v[0]) + '</span>', D = '<span class="big">' + v[1] + '</span>', H = '<span class="h"><b>Memory hook:</b> ' + v[2] + '</span>';
@@ -719,50 +736,54 @@ function flash() {
   el('card').onclick = function () { up = !up; draw(); }; el('nx').onclick = function () { i++; up = false; draw(); }; el('pv').onclick = function () { i--; up = false; draw(); };
   el('sh').onclick = function () { d = shuffle(d); i = 0; up = false; draw(); }; el('sd').onclick = function () { defs = !defs; up = false; draw(); }; el('sm').onclick = vocMenu; draw();
 }
-function moreRounds(r, n, again, what) {
-  return '<div class="row fb">' + (r < n ? '<button class="main-btn" id="go2">Go on to ' + what + ' ' + (r + 1) + '</button>' : '') + '<button class="btn" id="fin">Finish</button><button class="btn" id="rep">' + again + '</button></div>';
-}
-function wireMore(r, f) { if (el('go2')) el('go2').onclick = function () { f(r + 1); }; el('fin').onclick = function () { go('hub'); }; el('rep').onclick = function () { f(r); }; }
-function matching(r) {
-  setStatus('voc', 'Practiced'); var set = vocSet(r), T = null, D = null, left = set.length;
+function matchPlay() { matching({ deal: vocDeal() }, 1); }
+function exPlay() { examples({ deal: vocDeal() }, 1); }
+function vocPlay() { vocQuiz({ deal: vocDeal(), ok: {} }, 1); }
+function matching(g, r) {
+  setStatus('voc', 'Practiced'); var set = vocSet(g, r), T = null, D = null, left = set.length;
   view('Vocabulary &middot; Practice', 'Matching', '<div class="panel"><p class="meta">Set ' + r + ' of 5</p><p>Pick a term, then pick its definition.</p><div class="match"><div>' + shuffle(set).map(function (v) { return '<button class="opt" data-m="t" data-k="' + v[0] + '">' + cap1(v[0]) + '</button>'; }).join('') + '</div><div>' + shuffle(set).map(function (v) { return '<button class="opt" data-m="d" data-k="' + v[0] + '">' + v[1] + '</button>'; }).join('') + '</div></div><div id="fb" class="fb" aria-live="polite"></div></div>' + SWITCH);
-  el('over').onclick = function () { matching(r); }; el('sm').onclick = vocMenu;
+  el('over').onclick = matchPlay; el('sm').onclick = vocMenu;
   on('[data-m]', function (b) {
     var t = b.dataset.m === 't', old = t ? T : D; if (old) old.classList.remove('pick'); [].forEach.call(stage.querySelectorAll('.wrong'), function (x) { x.classList.remove('wrong'); });
     b.classList.add('pick'); if (t) T = b; else D = b; if (!T || !D) return;
     T.classList.remove('pick'); D.classList.remove('pick'); var v = vocOf(T.dataset.k), w = vocOf(D.dataset.k);
     if (v === w) { [T, D].forEach(function (x) { x.classList.add('done'); x.disabled = true; x.insertAdjacentHTML('afterbegin', '✓ '); }); left--; el('fb').innerHTML = '<p><b>Match!</b> ' + cap1(v[0]) + ': ' + v[2] + '</p>'; }
     else { T.classList.add('wrong'); D.classList.add('wrong'); el('fb').innerHTML = '<p><b>Not a match.</b> That definition describes <b>' + w[0] + '</b>, not ' + v[0] + '. Try another one.</p>'; }
-    T = D = null; if (!left) { el('fb').innerHTML += '<p class="q">Set ' + r + ' matched.</p>' + moreRounds(r, 5, 'Do this set again', 'Set'); wireMore(r, matching); (el('go2') || el('fin')).focus(); }
+    T = D = null; if (!left) { var o = { r: r, n: 5, word: 'Set', next: function () { matching(g, r + 1); }, again: matchPlay }; el('fb').innerHTML += '<p class="q">Set ' + r + ' matched.</p>' + endButtons(o); wireEnd(o); el('go2').focus(); }
   });
 }
-function examples(r) {
-  setStatus('voc', 'Practiced');
-  round({
-    eyebrow: 'Vocabulary &middot; Practice', title: 'Examples: Set ' + r + ' of 5', retry: 1, foot: SWITCH, wire: function () { el('over').onclick = function () { examples(r); }; el('sm').onclick = vocMenu; },
-    items: shuffle(vocSet(r)).map(function (v) { return { sub: 'Which term fits this example?', q: EX[v[0]], ans: v[0], opts: choices(v).map(function (x) { return [x[0], cap1(x[0])]; }), why: function (a) { return a === v[0] ? cap1(v[0]) + ': ' + low(v[1]) : cap1(a) + ' means: ' + low(vocOf(a)[1]); } }; }),
-    end: function (_, early) { if (early) return vocMenu(); view('Vocabulary &middot; Practice', 'Set ' + r + ' finished', '<div class="panel"><p class="q">You found the term for all 5 examples.</p>' + moreRounds(r, 5, 'Do this set again', 'Set') + '</div>'); wireMore(r, examples); }
-  });
-}
-function vocQuiz(r) {
-  var set = shuffle(vocSet(r));
-  round({
-    eyebrow: 'Vocabulary &middot; Mastery', title: 'Round ' + r + ' of 5', tally: 1, foot: '<div class="row tools"><button class="link" id="sm">Switch mode</button></div>', wire: function () { el('sm').onclick = vocMenu; },
-    items: set.map(function (v) {
-      var toTerm = Math.random() < .5, ch = choices(v);
-      return { sub: toTerm ? 'Which term matches this definition?' : 'Which definition matches this term?', q: toTerm ? v[1].replace(/ Blood is one example\./, '') : cap1(v[0]), ans: v[0], opts: ch.map(function (x) { return [x[0], toTerm ? cap1(x[0]) : x[1]]; }),
-        why: function (a) { var w = vocOf(a); return (a === v[0] ? '' : 'You chose <b>' + w[0] + '</b>, which means: ' + low(w[1]) + '</p><p>The answer is ') + '<b>' + v[0] + '</b>: ' + low(v[1]) + '</p><p><b>Memory hook:</b> ' + v[2]; } };
-    }),
-    end: function (res, early) {
-      var c = res.filter(Boolean).length, perfect = c === 5; if (perfect) addDone('voc', r); else setStatus('voc', 'Needs practice');
-      var n = doneList('voc').length, all = n === 5; if (all) setStatus('voc', 'Activity mastered');
-      view('Vocabulary &middot; Mastery', perfect && all ? 'Activity mastered!' : perfect ? 'Round ' + r + ': all correct!' : early ? 'Round ' + r + ' ended early' : 'Round ' + r + ' finished',
-        '<div class="panel">' + beads(res, 5) + '<p class="q">' + c + ' of 5 correct</p>' + (all && perfect ? MASTER_NOTE : '<p>' + (perfect ? '' : 'Every question in a round has to be right to earn its ✓. ') + 'You have ' + n + ' of 5 rounds all correct.' + (all ? '' : ' Earn all 5 to master the activity.') + '</p>') + moreRounds(r, 5, 'Play Round ' + r + ' again', 'Round') + '</div><div class="panel">' + outcome(set, res, function (v) { return '<b>' + cap1(v[0]) + '</b>: ' + v[1]; }) + (perfect ? '' : '<p class="fb">To review, use these textbook sections and your notes: ' + set.filter(function (_, k) { return res[k] !== true; }).map(function (v) { return '40.' + v[3]; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).sort().join(', ') + '.</p>') + '</div>');
-      wireMore(r, vocQuiz);
+function examples(g, r) {
+  setStatus('voc', 'Practiced'); var set = vocSet(g, r);
+  play({
+    eyebrow: 'Vocabulary &middot; Practice', title: 'Examples: Set ' + r + ' of 5', foot: SWITCH, wire: function () { el('over').onclick = exPlay; el('sm').onclick = vocMenu; },
+    n: 5, make: function (k) { var v = set[k]; return { sub: 'Which term fits this example?', q: EX[v[0]], ans: v[0], opts: choices(v).map(function (x) { return [x[0], cap1(x[0])]; }), why: function (a) { return (a === v[0] ? '' : cap1(a) + ' means: ' + low(vocOf(a)[1]) + '</p><p>The answer is ') + '<b>' + v[0] + '</b>: ' + low(v[1]); } }; },
+    done: function (res, early, fix) {
+      if (early) return vocMenu();
+      var o = { r: r, n: 5, res: res, word: 'Set', fix: fix, next: function () { examples(g, r + 1); }, again: exPlay };
+      view('Vocabulary &middot; Practice', 'Set ' + r + ' finished', '<div class="panel">' + endButtons(o) + '</div><div class="panel">' + outcome(set, res, function (v) { return '<b>' + cap1(v[0]) + '</b>: ' + EX[v[0]]; }) + '</div>'); wireEnd(o);
     }
   });
 }
-
+function vocQuiz(g, r) {
+  var set = vocSet(g, r);
+  play({
+    eyebrow: 'Vocabulary &middot; Mastery', title: 'Round ' + r + ' of 5', tally: 1, foot: '<div class="row tools"><button class="link" id="sm">Switch mode</button></div>', wire: function () { el('sm').onclick = vocMenu; },
+    n: 5, make: function (k) {
+      var v = set[k], toTerm = Math.random() < .5, ch = choices(v);
+      return { sub: toTerm ? 'Which term matches this definition?' : 'Which definition matches this term?', q: toTerm ? v[1].replace(/ Blood is one example\./, '') : cap1(v[0]), ans: v[0], opts: ch.map(function (x) { return [x[0], toTerm ? cap1(x[0]) : x[1]]; }),
+        why: function (a) { var w = vocOf(a); return (a === v[0] ? '' : 'You chose <b>' + w[0] + '</b>, which means: ' + low(w[1]) + '</p><p>The answer is ') + '<b>' + v[0] + '</b>: ' + low(v[1]) + '</p><p><b>Memory hook:</b> ' + v[2]; } };
+    },
+    done: function (res, early, fix) {
+      var c = res.filter(Boolean).length, perfect = c === 5; setStatus('voc', 'Practiced'); if (perfect) g.ok[r] = 1;
+      var n = Object.keys(g.ok).length, all = n === 5; if (all) setStatus('voc', 'Activity mastered');
+      var o = { r: r, n: 5, res: res, early: early, word: 'Round', fix: fix, next: function () { vocQuiz(g, r + 1); }, again: vocPlay, leave: function () { if (!perfect) setStatus('voc', 'Needs practice'); } };
+      var note = all ? MASTER_NOTE : early ? EARLY : '<p>' + (perfect ? '' : 'Fix what you missed now to get this round all correct, or go on without fixing it. ') + 'You have ' + n + ' of 5 rounds all correct.' + (r === 5 ? (perfect ? ' To master the activity, play again and get all 5.' : '') : ' Get all 5 to master the activity.') + '</p>';
+      view('Vocabulary &middot; Mastery', all ? 'Activity mastered!' : early ? 'Round ' + r + ' ended early' : perfect ? 'Round ' + r + ': all correct!' : 'Round ' + r + ' finished',
+        '<div class="panel">' + beads(res, 5) + '<p class="q">' + c + ' of 5 correct</p>' + note + endButtons(o) + '</div><div class="panel">' + outcome(set, res, function (v) { return '<b>' + cap1(v[0]) + '</b>: ' + v[1]; }) + (res.indexOf(false) < 0 ? '' : '<p class="fb">To review, use these textbook sections and your notes: ' + set.filter(function (_, k) { return res[k] === false; }).map(function (v) { return '40.' + v[3]; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).sort().join(', ') + '.</p>') + '</div>');
+      wireEnd(o);
+    }
+  });
+}
 /* ---------- C. Open and closed systems ---------- */
 var DO = [
   { b: 'Squeeze the heart', w: 'Both hearts are full. Press <b>Squeeze the heart</b> and watch where the fluid goes.' },
@@ -798,22 +819,22 @@ var ORDER = [
 ];
 var SYSR = ['Put the steps in order', 'Open or closed?', 'Benefits and limitations'];
 function sysMenu() {
-  redraw = null; var d = function (r) { return doneList('sys').indexOf(r) > -1; };
-  view('40.1 Overview of the Circulatory System', 'Open and Closed Systems', '<p class="lead">See how fluid moves in an open system, and compare each step with a closed system.</p><div class="modes"><div class="panel"><p class="kind">EXPLORE &middot; NO SCORE</p><h2>Run the two systems</h2><p>Six steps. Press a button, watch what happens in both systems, and answer two quick questions.</p><button class="main-btn" id="sx">Start exploring</button></div><div class="panel"><p class="kind">OPTIONAL PRACTICE &middot; NO SCORE</p><h2>Practice rounds</h2><p>Three short rounds. Finish after any one or keep going.</p><div class="col">' + SYSR.map(function (n, i) { return '<button class="btn" data-r="' + (i + 1) + '">Round ' + (i + 1) + ': ' + n + (d(i + 1) ? ' ✓' : '') + '</button>'; }).join('') + '</div></div></div><p class="lead">Read more in <a href="https://openstax.org/books/biology-2e/pages/40-1-overview-of-the-circulatory-system" target="_blank" rel="noopener">Section 40.1</a> of your textbook.</p>');
-  el('sx').onclick = function () { sysOpen(0); }; on('[data-r]', function (b) { sysRound(+b.dataset.r); });
+  redraw = null;
+  view('40.1 Overview of the Circulatory System', 'Open and Closed Systems', '<p class="lead">See how fluid moves in an open system, and compare each step with a closed system.</p><div class="modes"><div class="panel"><p class="kind">EXPLORE &middot; NO SCORE</p><h2>Run the two systems</h2><p>Six steps. Press a button, watch what happens in both systems, and answer two quick questions.</p><button class="main-btn" id="sx">Start exploring</button></div><div class="panel"><p class="kind">OPTIONAL PRACTICE &middot; NO SCORE</p><h2>Practice rounds</h2><p>Three short rounds: put the steps in order, open or closed, then benefits and limitations.</p><p>Finish after any round or keep going. If you leave, you start over at Round 1.</p><button class="main-btn" id="sp">Start</button></div></div><p class="lead">Read more in <a href="https://openstax.org/books/biology-2e/pages/40-1-overview-of-the-circulatory-system" target="_blank" rel="noopener">Section 40.1</a> of your textbook.</p>');
+  el('sx').onclick = function () { sysOpen(0); }; el('sp').onclick = function () { sysRound(1); };
 }
-function sysEnd(r) {
-  addDone('sys', r);
-  view('Open and Closed Systems &middot; Practice', 'Round ' + r + ' finished', '<div class="panel"><p class="q">' + SYSR[r - 1] + ': done.</p><div class="row fb">' + (r < 3 ? '<button class="main-btn" id="go2">Go on to Round ' + (r + 1) + ': ' + SYSR[r] + '</button>' : '') + '<button class="btn" id="fin">Finish</button><button class="btn" id="rep">Do this round again</button></div></div>'); wireMore(r, sysRound);
+function sysEnd(r, S, res, fix) {
+  var o = { r: r, n: 3, res: res, word: 'Round', fix: fix, next: function () { sysRound(r + 1); }, again: function () { sysRound(1); } };
+  view('Open and Closed Systems &middot; Practice', 'Round ' + r + ' finished', '<div class="panel"><p class="q">' + SYSR[r - 1] + '</p>' + (r < 3 ? '<p>Next is Round ' + (r + 1) + ': ' + SYSR[r] + '</p>' : '') + endButtons(o) + '</div>' + (S ? '<div class="panel">' + outcome(S, res, function (x) { return x[0] + ' <b>' + x[1] + '</b>'; }) + '</div>' : '')); wireEnd(o);
 }
 function sysRound(r) {
   if (stopAnim) { stopAnim(); stopAnim = null; }
   if (r === 1) return orderStep(0);
-  var S = r === 2 ? SORT1 : SORT2, bins = r === 2 ? ['Open', 'Closed'] : SORT2.map(function (x) { return x[1]; });
-  round({
-    eyebrow: 'Open and Closed Systems &middot; Practice', title: 'Round ' + r + ': ' + SYSR[r - 1], retry: 1, foot: SWITCH, wire: function () { el('over').onclick = function () { sysRound(r); }; el('sm').onclick = sysMenu; },
-    items: shuffle(S).map(function (x) { return { sub: r === 2 ? 'Does this describe an open or a closed system?' : 'What is this?', q: x[0], ans: x[1], keep: 1, opts: bins.map(function (b) { return [b, b]; }), why: function (v) { return v === x[1] ? (r === 2 ? 'This describes ' + (x[1] === 'Open' ? 'an open' : 'a closed') + ' system.' : 'This is a ' + low(x[1]) + '.') : r === 2 ? 'Think about whether the fluid leaves the vessels.' : 'Decide which system it describes, then whether it helps or limits the animal.'; } }; }),
-    end: function (_, early) { early ? sysMenu() : sysEnd(r); }
+  var S = shuffle(r === 2 ? SORT1 : SORT2), bins = r === 2 ? ['Open', 'Closed'] : SORT2.map(function (x) { return x[1]; });
+  play({
+    eyebrow: 'Open and Closed Systems &middot; Practice', title: 'Round ' + r + ': ' + SYSR[r - 1], foot: SWITCH, wire: function () { el('over').onclick = function () { sysRound(1); }; el('sm').onclick = sysMenu; },
+    n: S.length, make: function (k) { var x = S[k]; return { sub: r === 2 ? 'Does this describe an open or a closed system?' : 'What is this?', q: x[0], ans: x[1], keep: 1, opts: bins.map(function (b) { return [b, b]; }), why: function () { return r === 2 ? 'This describes ' + (x[1] === 'Open' ? 'an open' : 'a closed') + ' system.' : 'This is a ' + low(x[1]) + '.'; } }; },
+    done: function (res, early, fix) { early ? sysMenu() : sysEnd(r, S, res, fix); }
   });
 }
 function orderStep(k) {
@@ -908,7 +929,7 @@ function sysOpen(k) {
       [].forEach.call(stage.querySelectorAll('.chip[data-n="' + n + '"]'), function (x) { x.disabled = true; }); b.classList.add('right'); b.insertAdjacentHTML('afterbegin', '✓ '); el('f' + n).innerHTML = '<p><b>Correct.</b> ' + a[4] + '</p>'; marks[n] = 1;
       if (marks[0] && marks[1]) {
         if (K === 5) setStatus('sys', 'Explored');
-        el('next').innerHTML = '<div class="todo"><p class="kind">' + (K < 5 ? 'NEXT STEP' : 'YOU FINISHED EXPLORING') + '</p><p>' + (K < 5 ? 'Next: ' + low(STEPS[K + 1].t) + '.' : 'You can finish here or try an optional practice round.') + '</p><div class="row">' + (K < 5 ? '<button class="main-btn" id="nx">Next step &rarr;</button>' : '<button class="main-btn" id="nx">Go on to Round 1: ' + SYSR[0] + '</button><button class="btn" id="fin">Finish</button>') + '</div></div>';
+        el('next').innerHTML = '<div class="todo"><p class="kind">' + (K < 5 ? 'NEXT STEP' : 'YOU FINISHED EXPLORING') + '</p><p>' + (K < 5 ? 'Next: ' + low(STEPS[K + 1].t) + '.' : 'You can finish here or try an optional practice round.') + '</p><div class="row">' + (K < 5 ? '<button class="main-btn" id="nx">Next step &rarr;</button>' : '<button class="main-btn" id="nx">Start practice</button><button class="btn" id="fin">Finish</button>') + '</div></div>';
         el('nx').onclick = function () { K < 5 ? sysOpen(K + 1) : sysRound(1); }; if (el('fin')) el('fin').onclick = function () { go('hub'); }; el('next').scrollIntoView({ block: 'nearest' });
       }
     });
